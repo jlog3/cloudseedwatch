@@ -1,7 +1,7 @@
 "use client";
 
 import { X, AlertTriangle } from "lucide-react";
-import { Badge } from "./ui";
+import { Badge, useDialogDismiss } from "./ui";
 import { windDirLabel, distanceMiles } from "@/lib/utils";
 import type { Flight, Location, NearbyZone } from "@/lib/constants";
 
@@ -14,25 +14,34 @@ export function FlightPopup({
   flight: Flight | null;
   onClose: () => void;
 }) {
+  const ref = useDialogDismiss(onClose);
   if (!flight) return null;
 
   return (
-    <div className="absolute top-3 right-3 bg-slate-900/95 backdrop-blur-xl border border-slate-700/60 rounded-xl p-4 text-xs z-20 min-w-[230px] shadow-2xl shadow-black/50">
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={`Flight ${flight.callsign} details`}
+      tabIndex={-1}
+      className="absolute top-3 right-3 bg-slate-900/95 backdrop-blur-xl border border-slate-700/60 rounded-xl p-4 text-xs z-20 min-w-[230px] shadow-2xl shadow-black/50 outline-none"
+    >
       <div className="flex justify-between items-center mb-3">
         <span className="font-bold font-mono text-sm text-slate-100 tracking-wide">
           {flight.callsign}
         </span>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close flight details"
           className="text-slate-400 hover:text-white transition-colors p-0.5 rounded hover:bg-slate-800 bg-transparent border-none cursor-pointer"
         >
-          <X size={16} />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
       {flight.isKnownSeeder && (
         <div className="mb-3">
           <Badge variant="alert">
-            <AlertTriangle size={10} /> Known seeding fleet
+            <AlertTriangle size={10} aria-hidden="true" /> Known seeding fleet
           </Badge>
         </div>
       )}
@@ -74,20 +83,29 @@ export function ZonePopup({
   location: Location;
   onClose: () => void;
 }) {
+  const ref = useDialogDismiss(onClose);
   if (!zone) return null;
   const dist = Math.round(
     distanceMiles(location.lat, location.lng, zone.lat, zone.lng)
   );
 
   return (
-    <div className="absolute top-3 right-3 bg-slate-900/95 backdrop-blur-xl border border-slate-700/60 rounded-xl p-4 text-xs z-20 min-w-[240px] shadow-2xl shadow-black/50">
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={`${zone.name} — seeding zone details`}
+      tabIndex={-1}
+      className="absolute top-3 right-3 bg-slate-900/95 backdrop-blur-xl border border-slate-700/60 rounded-xl p-4 text-xs z-20 min-w-[240px] shadow-2xl shadow-black/50 outline-none"
+    >
       <div className="flex justify-between items-center mb-3">
         <span className="font-semibold text-slate-100">{zone.name}</span>
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close zone details"
           className="text-slate-400 hover:text-white transition-colors p-0.5 rounded hover:bg-slate-800 bg-transparent border-none cursor-pointer"
         >
-          <X size={16} />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
       <div className="mb-3">

@@ -48,10 +48,29 @@ export const SimulatedMap = memo(function SimulatedMap({
     [center, zoom]
   );
 
+  // A concise, spoken summary of what the map shows. The map's interactive
+  // markers are pointer-only; keyboard/screen-reader users get the equivalent
+  // (and richer) data in the Tables view, which this label points them to.
+  const seederCount = flights.filter((f) => f.isKnownSeeder).length;
+  const activeZoneCount = seedingZones.filter((z) =>
+    z.status.includes("Active")
+  ).length;
+  const mapSummary =
+    `Map centered on ${location.name}. ` +
+    (layers.flights.on
+      ? `${flights.length} aircraft currently tracked${seederCount > 0 ? `, including ${seederCount} known seeding aircraft` : ""}. `
+      : "") +
+    (layers.seedingZones.on
+      ? `${activeZoneCount} active seeding zone${activeZoneCount === 1 ? "" : "s"} nearby. `
+      : "") +
+    "Switch to the Tables view in the toolbar for a screen-reader-friendly breakdown of this data.";
+
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
       className="w-full h-full block"
+      role="img"
+      aria-label={mapSummary}
     >
       <defs>
         <radialGradient id="locationGlow" cx="50%" cy="50%" r="50%">
@@ -201,6 +220,15 @@ export const SimulatedMap = memo(function SimulatedMap({
                 <animate attributeName="r" values={f.isKnownSeeder ? "5;7;5" : "4;5;4"} dur="2s" repeatCount="indefinite" />
               </circle>
               <circle cx={p.x} cy={p.y} r={3} fill={color} />
+              {f.isKnownSeeder && (
+                <polygon
+                  points={`${p.x},${p.y - 10} ${p.x - 5.5},${p.y + 1} ${p.x + 5.5},${p.y + 1}`}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={1.3}
+                  opacity={0.95}
+                />
+              )}
               <text x={p.x + 10} y={p.y - 8} fill={color} fontSize={9} fontWeight={600} fontFamily="monospace">
                 {f.callsign}
               </text>

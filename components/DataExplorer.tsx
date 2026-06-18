@@ -5,7 +5,7 @@ import {
   X, Download, Search, Database, Plane, Cloud, AlertTriangle,
   ExternalLink, Copy, Check,
 } from "lucide-react";
-import { SectionTitle } from "./ui";
+import { SectionTitle, Dialog } from "./ui";
 
 // The collector API base URL — configure via env or settings
 const API_BASE = process.env.NEXT_PUBLIC_COLLECTOR_API || "http://localhost:4000";
@@ -132,21 +132,24 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (!open) return null;
-
   const dtInfo = DATA_TYPES.find((d) => d.key === dataType)!;
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center z-50 p-4">
-      <div className="bg-slate-900 border border-slate-700/60 rounded-2xl w-[720px] max-w-[95vw] max-h-[90vh] shadow-2xl shadow-black/50 flex flex-col overflow-hidden">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      labelledById="dataexplorer-title"
+      scroll={false}
+      className="w-[720px] max-w-[95vw] bg-slate-900 rounded-2xl flex flex-col overflow-hidden"
+    >
         {/* Header */}
         <div className="flex justify-between items-center px-6 py-4 border-b border-slate-800/60 shrink-0">
           <div className="flex items-center gap-2.5">
-            <Database size={18} className="text-blue-400" />
-            <h3 className="text-base font-semibold text-slate-100 tracking-tight">Data Explorer & Download</h3>
+            <Database size={18} aria-hidden="true" className="text-blue-400" />
+            <h3 id="dataexplorer-title" className="text-base font-semibold text-slate-100 tracking-tight">Data Explorer &amp; Download</h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors p-1 rounded-md hover:bg-slate-800">
-            <X size={18} />
+          <button type="button" onClick={onClose} aria-label="Close data explorer" className="text-slate-400 hover:text-white transition-colors p-1 rounded-md hover:bg-slate-800">
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
@@ -158,6 +161,8 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
               {DATA_TYPES.map((dt) => (
                 <button
                   key={dt.key}
+                  type="button"
+                  aria-pressed={dataType === dt.key}
                   onClick={() => { setDataType(dt.key); setResult(null); setResultData([]); }}
                   className={`
                     flex items-start gap-2 p-2.5 rounded-lg text-left cursor-pointer border transition-all text-[11px]
@@ -184,8 +189,9 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
               {needsLocation && (
                 <>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-1">Latitude</label>
+                    <label htmlFor="de-lat" className="text-[10px] text-slate-500 block mb-1">Latitude</label>
                     <input
+                      id="de-lat"
                       value={lat}
                       onChange={(e) => setLat(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-700/60 bg-slate-800/60 text-slate-200 text-sm outline-none focus:border-blue-500/50 font-mono tabular-nums"
@@ -193,8 +199,9 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-1">Longitude</label>
+                    <label htmlFor="de-lng" className="text-[10px] text-slate-500 block mb-1">Longitude</label>
                     <input
+                      id="de-lng"
                       value={lng}
                       onChange={(e) => setLng(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-700/60 bg-slate-800/60 text-slate-200 text-sm outline-none focus:border-blue-500/50 font-mono tabular-nums"
@@ -205,8 +212,9 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
               )}
               {dataType === "flights_history" ? (
                 <div>
-                  <label className="text-[10px] text-slate-500 block mb-1">Days back</label>
+                  <label htmlFor="de-days" className="text-[10px] text-slate-500 block mb-1">Days back</label>
                   <select
+                    id="de-days"
                     value={days}
                     onChange={(e) => setDays(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-700/60 bg-slate-800/60 text-slate-200 text-sm outline-none cursor-pointer"
@@ -218,8 +226,9 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
                 </div>
               ) : (
                 <div>
-                  <label className="text-[10px] text-slate-500 block mb-1">Hours back</label>
+                  <label htmlFor="de-hours" className="text-[10px] text-slate-500 block mb-1">Hours back</label>
                   <select
+                    id="de-hours"
                     value={hours}
                     onChange={(e) => setHours(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-700/60 bg-slate-800/60 text-slate-200 text-sm outline-none cursor-pointer"
@@ -241,20 +250,24 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
             <div className="flex items-center gap-2 bg-slate-800/60 border border-slate-700/40 rounded-lg px-3 py-2">
               <code className="text-[10px] text-blue-300 flex-1 break-all font-mono">{apiUrl}</code>
               <button
+                type="button"
                 onClick={handleCopyUrl}
                 className="shrink-0 text-slate-400 hover:text-white transition-colors p-1 rounded hover:bg-slate-700 bg-transparent border-none cursor-pointer"
+                aria-label="Copy API URL"
                 title="Copy URL"
               >
-                {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                {copied ? <Check size={13} aria-hidden="true" className="text-emerald-400" /> : <Copy size={13} aria-hidden="true" />}
               </button>
+              <span role="status" aria-live="polite" className="csd-sr-only">{copied ? "API URL copied to clipboard" : ""}</span>
               <a
                 href={apiUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="shrink-0 text-slate-400 hover:text-white transition-colors p-1 rounded hover:bg-slate-700"
+                aria-label="Open API URL in a new tab"
                 title="Open in new tab"
               >
-                <ExternalLink size={13} />
+                <ExternalLink size={13} aria-hidden="true" />
               </a>
             </div>
             <div className="text-[9px] text-slate-600 mt-1.5">
@@ -265,26 +278,30 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
           {/* Fetch + Download buttons */}
           <div className="flex gap-2 mb-5">
             <button
+              type="button"
               onClick={doFetch}
               disabled={loading}
+              aria-busy={loading}
               className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors shadow-lg shadow-blue-600/20 cursor-pointer border-none disabled:opacity-50"
             >
-              <Search size={14} />
+              <Search size={14} aria-hidden="true" />
               {loading ? "Fetching..." : "Preview Data"}
             </button>
             {resultData.length > 0 && (
               <>
                 <button
+                  type="button"
                   onClick={handleDownloadCSV}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-sm font-semibold cursor-pointer hover:bg-emerald-500/20 transition-colors"
                 >
-                  <Download size={14} /> CSV
+                  <Download size={14} aria-hidden="true" /> CSV
                 </button>
                 <button
+                  type="button"
                   onClick={handleDownloadJSON}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 text-sm font-semibold cursor-pointer hover:bg-amber-500/20 transition-colors"
                 >
-                  <Download size={14} /> JSON
+                  <Download size={14} aria-hidden="true" /> JSON
                 </button>
               </>
             )}
@@ -292,7 +309,7 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
 
           {/* Error */}
           {error && (
-            <div className="mb-4 px-3 py-2.5 bg-red-500/10 border border-red-500/20 rounded-lg text-[11px] text-red-400">
+            <div role="alert" className="mb-4 px-3 py-2.5 bg-red-500/10 border border-red-500/20 rounded-lg text-[11px] text-red-400">
               <div className="font-semibold mb-1">Query failed</div>
               <div className="text-[10px] text-red-400/80">{error}</div>
               {error.includes("Failed to fetch") && (
@@ -386,7 +403,6 @@ export function DataExplorer({ open, onClose, defaultLat = 39.87, defaultLng = -
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

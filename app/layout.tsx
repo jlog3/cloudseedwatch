@@ -13,8 +13,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
-      <body className="bg-[#0b1120] antialiased">{children}</body>
+    // colorScheme: dark tells the browser to render native controls
+    // (scrollbars, form fields, focus rings) for a dark UI.
+    <html lang="en" className="dark" style={{ colorScheme: "dark" }}>
+      <body className="bg-[#0b1120] antialiased">
+        {/* First focusable element on every page: lets keyboard and screen-reader
+            users jump straight past the toolbar to the content. Targets the
+            <main id="main"> rendered inside the dashboard. */}
+        <a href="#main" className="csd-skip-link">
+          Skip to main content
+        </a>
+        {children}
+      </body>
     </html>
   );
 }

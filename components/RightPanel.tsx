@@ -12,7 +12,7 @@ import type {
   Location, Flight, Weather, HourlyWeather, NearbyZone,
 } from "@/lib/constants";
 import { windDirLabel } from "@/lib/utils";
-import { Badge, MetricCard, SectionTitle } from "./ui";
+import { Badge, MetricCard, SectionTitle, StatusPill, levelFromScore, severityLevelOf } from "./ui";
 import type { HourlyCorrelation, SeedingEvent } from "@/lib/correlation";
 
 interface RightPanelProps {
@@ -55,12 +55,6 @@ export function RightPanel({
     boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
   };
 
-  const severityColors = {
-    low: COLORS.amber,
-    medium: "#f97316",
-    high: COLORS.seedRed,
-  };
-
   return (
     <div className="csd-right csd-scroll w-[270px] shrink-0 border-l border-slate-800/70 py-3 px-3 overflow-y-auto bg-[#0f172a]/80">
       {/* Tab switcher */}
@@ -72,6 +66,8 @@ export function RightPanel({
         ].map((t) => (
           <button
             key={t.key}
+            type="button"
+            aria-pressed={activeTab === t.key}
             onClick={() => setActiveTab(t.key)}
             className={`
               flex-1 py-1.5 text-[10px] font-semibold rounded-md border-none cursor-pointer
@@ -128,6 +124,7 @@ export function RightPanel({
               value={correlationScore}
               unit="/100"
               color={correlationColor}
+              level={levelFromScore(correlationScore)}
               subtext="seeding score"
             />
           </div>
@@ -385,10 +382,7 @@ export function RightPanel({
                       className="px-3 py-2.5 border-b border-slate-800/40 last:border-0"
                     >
                       <div className="flex items-center gap-1.5 mb-1">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ background: severityColors[evt.severity] }}
-                        />
+                        <StatusPill level={severityLevelOf(evt.severity)} />
                         <span className="text-[10px] font-semibold text-slate-200">
                           {evt.summary}
                         </span>

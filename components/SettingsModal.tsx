@@ -1,7 +1,7 @@
 "use client";
 
 import { X, Clock, Globe } from "lucide-react";
-import { SectionTitle } from "./ui";
+import { SectionTitle, Dialog } from "./ui";
 import { getLocalTzAbbrev } from "@/lib/utils";
 
 interface SettingsModalProps {
@@ -25,24 +25,28 @@ export function SettingsModal({
   useLocalTime,
   setUseLocalTime,
 }: SettingsModalProps) {
-  if (!open) return null;
-
   const tzAbbrev = getLocalTzAbbrev();
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50">
-      <div className="bg-slate-900 border border-slate-700/60 rounded-2xl p-6 w-[420px] max-w-[90vw] shadow-2xl shadow-black/40">
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="text-base font-semibold text-slate-100 tracking-tight">
-            Dashboard Settings
-          </h3>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-white transition-colors p-1 rounded-md hover:bg-slate-800"
-          >
-            <X size={18} />
-          </button>
-        </div>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      labelledById="settings-title"
+      className="bg-slate-900 rounded-2xl p-6 w-[420px] max-w-[90vw]"
+    >
+      <div className="flex justify-between items-center mb-6">
+        <h3 id="settings-title" className="text-base font-semibold text-slate-100 tracking-tight">
+          Dashboard Settings
+        </h3>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close settings"
+          className="text-slate-400 hover:text-white transition-colors p-1 rounded-md hover:bg-slate-800"
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
 
         {/* Time Format Toggle */}
         <div className="mb-5">
@@ -52,6 +56,8 @@ export function SettingsModal({
           </p>
           <div className="flex gap-2">
             <button
+              type="button"
+              aria-pressed={useLocalTime}
               onClick={() => setUseLocalTime(true)}
               className={`
                 flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-semibold
@@ -62,10 +68,12 @@ export function SettingsModal({
                 }
               `}
             >
-              <Clock size={14} />
+              <Clock size={14} aria-hidden="true" />
               Local ({tzAbbrev})
             </button>
             <button
+              type="button"
+              aria-pressed={!useLocalTime}
               onClick={() => setUseLocalTime(false)}
               className={`
                 flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-semibold
@@ -76,7 +84,7 @@ export function SettingsModal({
                 }
               `}
             >
-              <Globe size={14} />
+              <Globe size={14} aria-hidden="true" />
               UTC / GMT
             </button>
           </div>
@@ -131,7 +139,11 @@ export function SettingsModal({
                 <span className="text-slate-200">{s.name}</span>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] text-slate-500">{s.src}</span>
+                  <span className="text-[10px] font-semibold text-slate-300 capitalize">
+                    {s.status === "mock" ? "Simulated" : s.status}
+                  </span>
                   <span
+                    aria-hidden="true"
                     className={`w-2 h-2 rounded-full ${
                       s.status === "connected"
                         ? "bg-emerald-400 shadow-sm shadow-emerald-400/40"
@@ -147,12 +159,12 @@ export function SettingsModal({
         </div>
 
         <button
+          type="button"
           onClick={onClose}
           className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors shadow-lg shadow-blue-600/20 cursor-pointer border-none"
         >
           Save & Close
         </button>
-      </div>
-    </div>
+    </Dialog>
   );
 }

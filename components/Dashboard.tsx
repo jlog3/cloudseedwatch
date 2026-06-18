@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Search, Cloud, Plane, Radar as RadarIcon, Satellite,
   Clock, RefreshCw, MapPin, Settings, Menu, Play, Pause,
-  ZoomIn, ZoomOut, Crosshair, Image, AlertTriangle, Database,
+  ZoomIn, ZoomOut, Crosshair, Image, AlertTriangle, Database, LayoutDashboard,
 } from "lucide-react";
 
 import { COLORS, DEFAULT_LOCATION, GEOCODE_DB, SEEDING_ZONES } from "@/lib/constants";
@@ -21,6 +21,11 @@ import type { SatelliteFrame } from "@/lib/generators";
 import { fetchWeatherData } from "@/lib/weather-api";
 import { fetchFlights as fetchFlightsAPI } from "@/lib/flights-api";
 import {
+  collectorConfigured,
+  fetchCorrelateFromCollector,
+  fetchFlightsFromCollector,
+} from "@/lib/collector-api";
+import {
   cacheFlightSnapshot,
   getFlightsForHour,
   buildCorrelationTimeline,
@@ -35,6 +40,9 @@ import { FlightPopup, ZonePopup } from "@/components/Popups";
 import { Sidebar } from "@/components/Sidebar";
 import { RightPanel } from "@/components/RightPanel";
 import { DataExplorer } from "@/components/DataExplorer";
+import { PlainSummary } from "@/components/PlainSummary";
+import { AccessibleDataView } from "@/components/AccessibleDataView";
+import { Table2, Map as MapIcon } from "lucide-react";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 // GOES is used as a CONUS reference thumbnail only — NOT as a map overlay.
@@ -62,6 +70,10 @@ export default function Dashboard() {
   const [useLocalTime, setUseLocalTime] = useState(true);
   const [showSatStrip, setShowSatStrip] = useState(true);
   const [dataExplorerOpen, setDataExplorerOpen] = useState(false);
+  // Which primary view is shown: the visual map, or the accessible data tables.
+  // Tables are a complete, equal alternative — not a degraded fallback.
+  const [viewMode, setViewMode] = useState<"map" | "tables">("map");
+  const [expertMode, setExpertMode] = useState(false);
 
   // ─── Real weather data state ────────────────────────────────────────────────
   const [weather, setWeather] = useState<Weather>(() => generateWeatherFallback(42));
@@ -69,6 +81,16 @@ export default function Dashboard() {
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [weatherLive, setWeatherLive] = useState(false);
+  // Where the current data came from: the collector API, the direct live
+  // upstreams (Open-Meteo/OpenSky), or local simulation fallback.
+  const [dataSource, setDataSource] = useState<"collector" | "live" | "sim">("sim");
+
+  // Per-hour flight counts from the collector's /api/correlate, indexed by the
+  // same 24-slot timeline the weather uses. Lets the timeline show historical
+  // flight activity even before the browser has polled live data itself.
+  const [collectorFlightCounts, setCollectorFlightCounts] = useState<
+    { total: number; seeders: number; callsigns: string[] }[]
+  >([]);
 
   // ─── Derived from weather data ──────────────────────────────────────────────
   const satelliteFrames = useMemo<SatelliteFrame[]>(
@@ -179,14 +201,39 @@ export default function Dashboard() {
   }, [utcTime, timeSlider, useLocalTime]);
 
   // ─── Weather data fetch ─────────────────────────────────────────────────────
+  // Preference order: collector /api/correlate → live Open-Meteo → simulation.
   const doFetchWeather = useCallback(async (loc: Location) => {
     setWeatherLoading(true);
     setWeatherError(null);
+
+    // 1) Try the collector first (gives real historical hourly weather AND the
+    //    per-hour flight counts the browser-only path never had).
+    if (collectorConfigured()) {
+      try {
+        const result = await fetchCorrelateFromCollector(loc.lat, loc.lng, 24);
+        setWeather(result.current);
+        setHourlyWeather(result.hourly);
+        setCollectorFlightCounts(result.flightCounts);
+        setWeatherLive(true);
+        setDataSource("collector");
+        setWeatherError(null);
+        return;
+      } catch (err: any) {
+        console.warn("Collector weather unavailable, trying live:", err.message);
+        // fall through to live
+      } finally {
+        setWeatherLoading(false);
+      }
+    }
+
+    // 2) Direct live Open-Meteo.
     try {
       const result = await fetchWeatherData(loc.lat, loc.lng);
       setWeather(result.current);
       setHourlyWeather(result.hourly);
+      setCollectorFlightCounts([]); // no collector counts on the live path
       setWeatherLive(true);
+      setDataSource((prev) => (prev === "collector" ? "collector" : "live"));
       setWeatherError(null);
     } catch (err: any) {
       console.warn("Weather fetch failed, using fallback:", err.message);
@@ -195,6 +242,7 @@ export default function Dashboard() {
         if (!prev) {
           setWeather(generateWeatherFallback(Date.now() % 10000));
           setHourlyWeather(generateHourlyFallback(Date.now() % 10000));
+          setDataSource("sim");
         }
         return prev;
       });
@@ -204,8 +252,29 @@ export default function Dashboard() {
   }, []);
 
   // ─── Flight data fetch ──────────────────────────────────────────────────────
+  // Preference order: collector /api/flights → live OpenSky → simulation.
+  // Using the collector also avoids every visitor hammering OpenSky's
+  // rate-limited anonymous endpoint directly from their own IP.
   const doFetchFlights = useCallback(async (loc: Location) => {
     setFlightsError(null);
+
+    if (collectorConfigured()) {
+      try {
+        const result = await fetchFlightsFromCollector(loc.lat, loc.lng, 2, 6);
+        setLiveFlights(result.flights);
+        setFlightsLive(true);
+        if (result.flights.length > 0) {
+          setFlightHistory((prev) =>
+            cacheFlightSnapshot(prev, result.flights, nearbyZones)
+          );
+        }
+        return;
+      } catch (err: any) {
+        console.warn("Collector flights unavailable, trying live:", err.message);
+        // fall through to live OpenSky
+      }
+    }
+
     try {
       const result = await fetchFlightsAPI(loc.lat, loc.lng);
       setLiveFlights(result.flights);
@@ -327,9 +396,13 @@ export default function Dashboard() {
           <text x={2} y={8} fill="rgba(148,163,184,0.7)" fontSize={5} fontFamily="monospace">
             {frame.coverage}%
           </text>
-          {/* Flight data indicator dot */}
-          {hasFlightData && (
-            <circle cx={44} cy={4} r={2.5} fill={snapshot!.seederCount > 0 ? COLORS.seedRed : COLORS.green} opacity={0.9} />
+          {/* Flight-data indicator: SHAPE encodes seeder vs none, not color alone.
+              Triangle = a known seeder was present; circle = aircraft but no seeder. */}
+          {hasFlightData && snapshot!.seederCount > 0 && (
+            <polygon points="44,1.5 46.5,6 41.5,6" fill={COLORS.seedRed} opacity={0.95} />
+          )}
+          {hasFlightData && snapshot!.seederCount === 0 && (
+            <circle cx={44} cy={4} r={2.3} fill={COLORS.green} opacity={0.85} />
           )}
           {!hasFlightData && index !== 23 && (
             <text x={24} y={26} textAnchor="middle" fill="rgba(100,116,139,0.5)" fontSize={4} fontFamily="monospace">
@@ -374,23 +447,29 @@ export default function Dashboard() {
       {/* ─── TOP NAVBAR ─── */}
       <header className="flex items-center gap-3 px-4 py-2 border-b border-slate-800/80 bg-[#0f172a]/90 backdrop-blur-sm flex-wrap">
         <div className="flex items-center gap-2 shrink-0">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="bg-transparent border-none cursor-pointer text-slate-400 hover:text-white p-1 flex transition-colors rounded-md hover:bg-slate-800/60">
-            <Menu size={18} />
-          </button>
+          {expertMode && (
+            <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label={sidebarOpen ? "Hide layers and activity panel" : "Show layers and activity panel"} aria-expanded={sidebarOpen} aria-controls="csd-sidebar-region" className="bg-transparent border-none cursor-pointer text-slate-400 hover:text-white p-1 flex transition-colors rounded-md hover:bg-slate-800/60">
+              <Menu size={18} aria-hidden="true" />
+            </button>
+          )}
           <div className="flex items-center gap-2">
             <div className="relative">
               <Cloud size={18} className="text-blue-500" />
               <div className="absolute inset-0 blur-md bg-blue-500/30 rounded-full" />
             </div>
-            <span style={{ fontFamily: "'DM Sans', sans-serif" }} className="font-bold text-[15px] text-slate-100 whitespace-nowrap tracking-tight">
+            <h1 style={{ fontFamily: "'DM Sans', sans-serif" }} className="font-bold text-[15px] text-slate-100 whitespace-nowrap tracking-tight m-0 leading-none">
               Cloud<span className="text-blue-400">Seed</span>Watch
+            </h1>
+            <span className="hidden md:inline text-[10px] text-slate-500 whitespace-nowrap leading-none border-l border-slate-700/50 pl-2">
+              Public cloud-seeding tracker
             </span>
           </div>
         </div>
 
-        <div className="relative flex-1 max-w-xs min-w-[140px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+        <div role="search" className="relative flex-1 max-w-xs min-w-[140px]">
+          <label htmlFor="loc-search" className="csd-sr-only">Search U.S. locations</label>
+          <Search size={14} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input id="loc-search" type="search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSearch()}
             placeholder="Search U.S. location..." className="w-full py-1.5 pl-8 pr-3 text-xs rounded-lg border border-slate-700/50 bg-slate-800/50 text-slate-200 outline-none font-mono focus:border-blue-500/40 focus:ring-1 focus:ring-blue-500/15 transition-all placeholder:text-slate-600" />
         </div>
 
@@ -402,43 +481,111 @@ export default function Dashboard() {
         </div>
 
         <div className="flex items-center gap-2 ml-auto shrink-0">
-          {(weatherLive || flightsLive) && (
-            <div className="flex items-center gap-1.5 text-[10px] text-emerald-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 csd-live-dot" />
-              <span>{[weatherLive && "Weather", flightsLive && "ADS-B"].filter(Boolean).join(" + ")}</span>
-            </div>
-          )}
-          {(weatherError || flightsError) && !weatherLive && !flightsLive && (
-            <div className="flex items-center gap-1 text-[10px] text-amber-400" title={weatherError || flightsError || ""}>
-              <AlertTriangle size={10} /><span>Offline</span>
-            </div>
-          )}
+          <div aria-live="polite" aria-atomic="true" className="flex items-center gap-2">
+            {(weatherLive || flightsLive) && (
+              <div className="flex items-center gap-1.5 text-[10px] text-emerald-400">
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-400 csd-live-dot" />
+                <span>
+                  <span className="csd-sr-only">Data source: </span>
+                  {dataSource === "collector"
+                    ? "Collector DB"
+                    : [weatherLive && "Weather", flightsLive && "ADS-B"].filter(Boolean).join(" + ")}
+                  <span className="csd-sr-only"> — live feed</span>
+                </span>
+              </div>
+            )}
+            {(weatherError || flightsError) && !weatherLive && !flightsLive && (
+              <div className="flex items-center gap-1 text-[10px] text-amber-400" title={weatherError || flightsError || ""}>
+                <AlertTriangle size={10} aria-hidden="true" />
+                <span>Offline<span className="csd-sr-only"> — showing simulated data, no live feed</span></span>
+              </div>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
             <Clock size={12} className="text-slate-500" />
             <span className="tabular-nums">{mounted ? formatClock(utcTime, useLocalTime) : "--:--:--"} {tzLabel}</span>
           </div>
-          <Btn active={autoRefresh} onClick={() => setAutoRefresh(!autoRefresh)} title="Auto-refresh every 60s">
-            <RefreshCw size={12} /><span>{autoRefresh ? "Live" : "Paused"}</span>
-            {autoRefresh && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400/50 csd-live-dot" />}
+          <Btn active={autoRefresh} pressed={autoRefresh} label="Auto-refresh data" onClick={() => setAutoRefresh(!autoRefresh)} title="Auto-refresh every 60s">
+            <RefreshCw size={12} aria-hidden="true" /><span>{autoRefresh ? "Live" : "Paused"}</span>
+            {autoRefresh && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400/50 csd-live-dot" />}
           </Btn>
-          <Btn onClick={() => setDataExplorerOpen(true)} title="Data Explorer & Download">
-            <Database size={13} />
+          <Btn
+            active={expertMode}
+            pressed={expertMode}
+            label={expertMode ? "Switch to simple view" : "Switch to expert view with analysis panels"}
+            onClick={() => setExpertMode((v) => !v)}
+            title={expertMode ? "Simple view" : "Expert view"}
+          >
+            <LayoutDashboard size={13} aria-hidden="true" />
+            <span>{expertMode ? "Simple" : "Expert"}</span>
           </Btn>
-          <Btn onClick={() => setSettingsOpen(true)} title="Settings"><Settings size={13} /></Btn>
+          <Btn
+            active={viewMode === "tables"}
+            label={viewMode === "map" ? "Switch to data tables view" : "Switch to map view"}
+            onClick={() => setViewMode((v) => (v === "map" ? "tables" : "map"))}
+            title={viewMode === "map" ? "Switch to accessible data tables" : "Switch to map view"}
+          >
+            {viewMode === "map" ? <Table2 size={13} aria-hidden="true" /> : <MapIcon size={13} aria-hidden="true" />}
+            <span>{viewMode === "map" ? "Tables" : "Map"}</span>
+          </Btn>
+          {expertMode && (
+            <Btn onClick={() => setDataExplorerOpen(true)} label="Open data explorer and download" title="Data Explorer & Download">
+              <Database size={13} aria-hidden="true" />
+            </Btn>
+          )}
+          <Btn onClick={() => setSettingsOpen(true)} label="Open settings" title="Settings"><Settings size={13} aria-hidden="true" /></Btn>
         </div>
       </header>
 
       {/* ─── MAIN CONTENT ─── */}
       <div className="flex flex-1 overflow-hidden min-h-0">
-        {sidebarOpen && (
-          <Sidebar layers={layers} toggleLayer={toggleLayer} setLayerOpacity={setLayerOpacity}
-            flights={flights} activeFlightsInRange={activeFlightsInRange} nearbyZones={nearbyZones}
-            selectedFlight={selectedFlight} setSelectedFlight={setSelectedFlight} setSelectedZone={setSelectedZone} />
+        {expertMode && sidebarOpen && (
+          <aside id="csd-sidebar-region" aria-label="Map layers and nearby activity" className="shrink-0">
+            <Sidebar layers={layers} toggleLayer={toggleLayer} setLayerOpacity={setLayerOpacity}
+              flights={flights} activeFlightsInRange={activeFlightsInRange} nearbyZones={nearbyZones}
+              selectedFlight={selectedFlight} setSelectedFlight={setSelectedFlight} setSelectedZone={setSelectedZone} />
+          </aside>
         )}
 
-        <div className="flex-1 flex flex-col min-w-0">
+        <main id="main" tabIndex={-1} aria-label="Map and data views" className="flex-1 flex flex-col min-w-0 outline-none">
+          {viewMode === "tables" ? (
+            <div className="flex-1 overflow-y-auto csd-scroll">
+              <AccessibleDataView
+                locationName={location.name}
+                lat={location.lat}
+                lng={location.lng}
+                selectedHourLabel={mounted ? timeLabel : "—"}
+                correlationTimeline={correlationTimeline}
+                hourlyWeather={hourlyWeather}
+                flightsInRange={activeFlightsInRange}
+                nearbyZones={nearbyZones}
+                seedingEvents={seedingEvents}
+                dataSourceLabel={
+                  dataSource === "collector" ? "Collector database"
+                  : dataSource === "live" ? "Live Open-Meteo + OpenSky"
+                  : "Simulated (no live data)"
+                }
+                onFocusHour={(i) => { setTimeSlider(i); setViewMode("map"); }}
+                onFocusFlight={(f) => { setSelectedFlight(f); setSelectedZone(null); setViewMode("map"); }}
+                onFocusZone={(z) => { setSelectedZone(z); setSelectedFlight(null); setViewMode("map"); }}
+              />
+            </div>
+          ) : (
+          <>
+          <PlainSummary
+            locationName={location.name}
+            correlationScore={correlationScore}
+            seedersInZoneCount={seedersInZone.length}
+            flightsInRangeCount={activeFlightsInRange.length}
+            nearbyZones={nearbyZones}
+            cloudCover={weather.cloudCover}
+            precipProb={weather.precipProb}
+            hoursWithFlightData={hoursWithFlightData}
+            dataLive={weatherLive || flightsLive}
+            onSeeDetails={() => setViewMode("tables")}
+          />
           {/* Map — SVG cloud layer is the primary view, driven by real Open-Meteo data */}
-          <div className="flex-1 relative min-h-[300px] overflow-hidden">
+          <div role="group" aria-label="Interactive cloud and aircraft map. For a screen-reader-friendly version of this data, switch to the Tables view in the toolbar." className="flex-1 relative min-h-[300px] overflow-hidden">
             <SimulatedMap
               center={mapCenter} zoom={mapZoom} flights={flights} layers={layers}
               seedingZones={nearbyZones.slice(0, 8)}
@@ -449,30 +596,35 @@ export default function Dashboard() {
             />
 
             <div className="absolute top-3 left-3 flex flex-col gap-1 z-10">
-              <Btn onClick={() => setMapZoom((z) => Math.min(z + 1, 14))} className="px-2 py-1.5"><ZoomIn size={14} /></Btn>
-              <Btn onClick={() => setMapZoom((z) => Math.max(z - 1, 4))} className="px-2 py-1.5"><ZoomOut size={14} /></Btn>
-              <Btn onClick={() => setMapZoom(8)} className="px-2 py-1.5" title="Reset view"><Crosshair size={14} /></Btn>
+              <Btn onClick={() => setMapZoom((z) => Math.min(z + 1, 14))} label="Zoom in" className="px-2 py-1.5"><ZoomIn size={14} aria-hidden="true" /></Btn>
+              <Btn onClick={() => setMapZoom((z) => Math.max(z - 1, 4))} label="Zoom out" className="px-2 py-1.5"><ZoomOut size={14} aria-hidden="true" /></Btn>
+              <Btn onClick={() => setMapZoom(8)} label="Reset map view" className="px-2 py-1.5" title="Reset view"><Crosshair size={14} aria-hidden="true" /></Btn>
             </div>
 
-            {/* Badges */}
+            {/* Badges — plain language for everyone */}
             <div className="absolute bottom-3 left-3 flex gap-1.5 z-10">
               <Badge variant={weatherLive ? "active" : "info"}>
-                <Satellite size={9} /> {currentSatFrame.coverage}% cloud {weatherLive ? "(Open-Meteo)" : "(est)"}
+                <Satellite size={9} aria-hidden="true" /> {
+                  currentSatFrame.coverage >= 88 ? "Overcast"
+                  : currentSatFrame.coverage >= 63 ? "Mostly cloudy"
+                  : currentSatFrame.coverage >= 38 ? "Partly cloudy"
+                  : currentSatFrame.coverage >= 13 ? "Mostly clear"
+                  : "Clear"
+                } · {currentSatFrame.coverage}%{!weatherLive && " · est"}
               </Badge>
               <Badge variant={flightsLive ? "active" : "info"}>
-                <Plane size={9} /> {flights.length} aircraft
-                {!isLiveFrame && !flightSnapshotForHour && " (no data)"}
-                {!isLiveFrame && flightSnapshotForHour && " (cached)"}
-                {isLiveFrame && flightsLive && ""}
-                {isLiveFrame && !flightsLive && " (sim)"}
+                <Plane size={9} aria-hidden="true" /> {flights.length} plane{flights.length === 1 ? "" : "s"} nearby
+                {!isLiveFrame && !flightSnapshotForHour && " · no data"}
+                {!isLiveFrame && flightSnapshotForHour && " · cached"}
+                {isLiveFrame && !flightsLive && " · sim"}
               </Badge>
-              <Badge variant="info"><RadarIcon size={9} /> NEXRAD</Badge>
+              <Badge variant="info"><RadarIcon size={9} aria-hidden="true" /> Rain radar</Badge>
             </div>
 
             {/* GOES CONUS reference — small overlay corner panel */}
             <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-1">
-              <Btn active={showSatStrip} onClick={() => setShowSatStrip(!showSatStrip)} title="Toggle cloud timeline strip">
-                <Image size={12} /><span className="text-[10px]">Timeline</span>
+              <Btn active={showSatStrip} pressed={showSatStrip} label="Cloud timeline strip" onClick={() => setShowSatStrip(!showSatStrip)} title="Toggle cloud timeline strip">
+                <Image size={12} aria-hidden="true" /><span className="text-[10px]">Timeline</span>
               </Btn>
               {goesLoaded && (
                 <div className="rounded-lg overflow-hidden border border-slate-700/50 shadow-lg shadow-black/40" style={{ width: 160 }}>
@@ -496,7 +648,7 @@ export default function Dashboard() {
               <div className="flex items-center gap-2 mb-1.5">
                 <Satellite size={10} className="text-blue-400" />
                 <span className="text-[9px] uppercase tracking-[0.12em] text-slate-500 font-semibold">
-                  Cloud Coverage Timeline — 24h {weatherLive && "(Open-Meteo)"}
+                  Cloud cover over 24 hours
                 </span>
                 <span className="text-[9px] text-slate-600 ml-auto tabular-nums flex items-center gap-1.5">
                   <Database size={8} />
@@ -505,7 +657,7 @@ export default function Dashboard() {
                   {currentSatFrame.coverage}% cloud at {hourlyWeather[timeSlider]?.hour || "--"}
                 </span>
               </div>
-              <div className="flex gap-1 overflow-x-auto csd-scroll pb-1">
+              <div aria-hidden="true" className="flex gap-1 overflow-x-auto csd-scroll pb-1">
                 {satelliteFrames.map((_, i) => (
                   <SatThumb key={i} index={i} active={i === timeSlider} />
                 ))}
@@ -516,11 +668,11 @@ export default function Dashboard() {
           {/* Bottom timeline */}
           <div className="px-4 py-2.5 border-t border-slate-800/70 bg-[#0f172a]/80">
             <div className="flex items-center gap-3">
-              <Btn onClick={() => { setIsPlaying(!isPlaying); if (timeSlider >= 23) setTimeSlider(0); }} className="px-2 py-1">
-                {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+              <Btn onClick={() => { setIsPlaying(!isPlaying); if (timeSlider >= 23) setTimeSlider(0); }} label={isPlaying ? "Pause timeline animation" : "Play timeline animation"} pressed={isPlaying} className="px-2 py-1">
+                {isPlaying ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
               </Btn>
               <div className="flex-1">
-                <div className="flex gap-px h-6 items-end">
+                <div aria-hidden="true" className="flex gap-px h-6 items-end">
                   {timelineBars.map((h, i) => (
                     <div key={i} className="csd-timeline-seg cursor-pointer rounded-t-sm"
                       style={{
@@ -533,6 +685,8 @@ export default function Dashboard() {
                   ))}
                 </div>
                 <input type="range" min="0" max="23" step="1" value={timeSlider}
+                  aria-label="Timeline — hour shown on the map"
+                  aria-valuetext={`${mounted ? timeLabel : `hour ${timeSlider + 1} of 24`}, ${currentSatFrame.coverage}% cloud cover${(isLiveFrame || flightSnapshotForHour) ? `, ${flights.length} aircraft` : ", no flight data"}`}
                   onChange={(e) => setTimeSlider(parseInt(e.target.value))} className="csd-slider mt-1.5" />
               </div>
               <div className="text-[10px] text-slate-400 min-w-[130px] text-right tabular-nums tracking-wide">
@@ -540,15 +694,21 @@ export default function Dashboard() {
               </div>
             </div>
           </div>
-        </div>
+          </>
+          )}
+        </main>
 
-        <RightPanel
-          location={location} weather={weather} hourlyWeather={hourlyWeather}
-          activeFlightsInRange={activeFlightsInRange} nearbyZones={nearbyZones}
-          seedersInZone={seedersInZone} correlationScore={correlationScore}
-          correlationColor={correlationColor} correlationTimeline={correlationTimeline}
-          seedingEvents={seedingEvents} hoursWithFlightData={hoursWithFlightData}
-          timeSlider={timeSlider} />
+        {expertMode && (
+          <aside aria-label="Correlation analysis and detected events" className="shrink-0">
+            <RightPanel
+              location={location} weather={weather} hourlyWeather={hourlyWeather}
+              activeFlightsInRange={activeFlightsInRange} nearbyZones={nearbyZones}
+              seedersInZone={seedersInZone} correlationScore={correlationScore}
+              correlationColor={correlationColor} correlationTimeline={correlationTimeline}
+              seedingEvents={seedingEvents} hoursWithFlightData={hoursWithFlightData}
+              timeSlider={timeSlider} />
+          </aside>
+        )}
       </div>
     </div>
   );

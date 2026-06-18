@@ -4,6 +4,74 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ════════════════════════════════════════════════════════════════════════════
+   GLOBAL ACCESSIBILITY BASELINE  (applies to the WHOLE app, not just the
+   tables view). This is the part that was previously scoped only to .csd-a11y.
+   Everything reachable by keyboard now gets a visible focus ring; meaning is
+   never carried by color alone; motion respects the user's preference.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* High-visibility focus ring, distinct from every status color in the app. */
+  --csd-focus: #ffbf47;
+}
+
+/* Visible focus for EVERY interactive element, everywhere.
+   Uses :focus-visible so it only appears for keyboard/AT users, not mouse clicks. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
+[role="button"]:focus-visible {
+  outline: 3px solid var(--csd-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Don't show the ring when the interaction was a mouse click. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Skip link — first focusable element on the page; visible only on focus. */
+.csd-skip-link {
+  position: fixed;
+  left: 12px;
+  top: -64px;
+  z-index: 1000;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: #111c2e;
+  color: #f1f5f9;
+  border: 1px solid var(--csd-focus);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.csd-skip-link:focus {
+  top: 12px;
+  outline: 3px solid var(--csd-focus);
+  outline-offset: 2px;
+}
+
+/* Screen-reader-only utility, available app-wide (mirrors the tables view). */
+.csd-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ─── Custom scrollbar ─── */
 .csd-scroll::-webkit-scrollbar {
   width: 5px;
@@ -42,6 +110,22 @@
   background: #60a5fa;
   box-shadow: 0 0 12px rgba(59, 130, 246, 0.6);
 }
+/* Firefox thumb (was webkit-only before, so the handle was invisible there) */
+.csd-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #3b82f6;
+  cursor: pointer;
+  border: 2px solid #0b1120;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.4);
+}
+/* Keyboard focus: the slider is now operable and clearly shows it has focus. */
+.csd-slider:focus-visible {
+  outline: 3px solid var(--csd-focus);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
 
 /* ─── Interactive hover states ─── */
 .csd-layer {
@@ -77,4 +161,165 @@
   .csd-right {
     display: none !important;
   }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   ACCESSIBLE DATA VIEW
+   The non-visual backbone. Everything here is built to satisfy:
+   - WCAG 2.1 AA contrast (>= 4.5:1 body text, >= 3:1 large/UI)
+   - Colorblind safety: meaning never by color alone (text + symbol always),
+     and where color IS used it's the Okabe-Ito colorblind-safe palette
+   - Keyboard operability with a highly visible focus indicator
+   - prefers-reduced-motion and prefers-contrast support
+   ════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Okabe-Ito colorblind-safe palette (used only as a redundant 3rd channel) */
+  --csd-ci-none:   #cbd5e1;  /* slate-300, ~11.5:1 on the surface */
+  --csd-ci-low:    #56b4e9;  /* sky blue, 7.4:1 */
+  --csd-ci-medium: #f5c518;  /* yellow, 10.5:1 — separates from vermillion even under tritanopia */
+  --csd-ci-high:   #fc8d59;  /* lighter Okabe-Ito vermillion, 7.4:1 — distinct from orange in all CVD types */
+  --csd-a11y-bg:        #0b1120;
+  --csd-a11y-surface:   #111c2e;
+  --csd-a11y-border:    #566b91;  /* 3.2:1 on surface → meets WCAG AA for UI/graphical boundaries */
+  --csd-a11y-text:      #f1f5f9;  /* slate-100, ~15:1 on surface */
+  --csd-a11y-text-dim:  #c2cede;  /* >= 10:1 on surface — no faint slate-500/600 here */
+  --csd-a11y-focus:     #ffbf47;  /* high-vis amber focus ring, distinct from all status colors */
+}
+
+/* Screen-reader-only: present to AT, invisible on screen. */
+.csd-sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
+}
+
+.csd-a11y {
+  background: var(--csd-a11y-bg);
+  color: var(--csd-a11y-text);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 15px;          /* readable base, not 9-11px like the dense panels */
+  line-height: 1.5;
+  padding: 1.25rem 1.25rem 3rem;
+  max-width: 100%;
+}
+.csd-a11y-head h2 { font-size: 1.4rem; font-weight: 700; margin: 0 0 .25rem; }
+.csd-a11y-sub { color: var(--csd-a11y-text-dim); font-size: .95rem; margin: 0 0 1rem; max-width: 70ch; }
+
+/* Skip-link nav */
+.csd-a11y-skips {
+  display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.5rem;
+}
+.csd-a11y-skips a {
+  font-size: .85rem; padding: .4rem .7rem; border-radius: 6px;
+  background: var(--csd-a11y-surface); border: 1px solid var(--csd-a11y-border);
+  color: var(--csd-a11y-text); text-decoration: none;
+}
+.csd-a11y-skips a:hover { background: #1b2942; }
+
+/* Tables */
+.csd-table {
+  width: 100%; border-collapse: collapse; margin: 0 0 2rem;
+  background: var(--csd-a11y-surface);
+  border: 1px solid var(--csd-a11y-border); border-radius: 10px;
+  overflow: hidden;
+}
+.csd-table caption {
+  caption-side: top; text-align: left;
+  font-size: 1.05rem; font-weight: 700; color: var(--csd-a11y-text);
+  padding: .9rem 1rem .6rem; background: transparent;
+  max-width: 80ch;
+}
+.csd-table caption + thead tr,
+.csd-table thead tr { background: #16233a; }
+.csd-table th, .csd-table td {
+  padding: .6rem .8rem; text-align: left;
+  border-bottom: 1px solid var(--csd-a11y-border);
+  font-size: .95rem; vertical-align: top;
+}
+.csd-table thead th {
+  font-weight: 700; color: var(--csd-a11y-text); white-space: nowrap;
+  border-bottom-width: 2px;
+}
+.csd-table tbody th[scope="row"] { font-weight: 600; color: var(--csd-a11y-text); }
+.csd-table tbody tr:last-child th,
+.csd-table tbody tr:last-child td { border-bottom: 0; }
+.csd-table tbody tr:hover { background: #1a2840; }
+.csd-num { text-align: right; font-variant-numeric: tabular-nums; }
+.csd-table .csd-num { text-align: right; }
+
+/* Rows that contain a known seeder get a redundant LEFT BORDER marker —
+   shape/position, not just color, so it survives grayscale. */
+.csd-table tbody tr[data-seeder="true"] {
+  box-shadow: inset 3px 0 0 0 var(--csd-ci-high);
+}
+
+.csd-nodata, .csd-empty { color: var(--csd-a11y-text-dim); font-style: italic; }
+.csd-empty { text-align: center; padding: 1.2rem; }
+
+/* Sort buttons */
+.csd-sortbtn {
+  display: inline-flex; align-items: center; gap: .35rem;
+  background: none; border: 0; padding: .15rem .25rem; margin: -.15rem -.25rem;
+  font: inherit; font-weight: 700; color: inherit; cursor: pointer;
+  border-radius: 4px;
+}
+.csd-sortbtn:hover { color: var(--csd-ci-low); text-decoration: underline; }
+.csd-sortarrow { font-size: .8em; opacity: .8; }
+
+/* In-table link buttons (focus an hour / flight / zone on the map) */
+.csd-linkbtn {
+  background: none; border: 0; padding: 0; font: inherit; font-weight: 600;
+  color: var(--csd-ci-low); cursor: pointer; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.csd-linkbtn:hover { color: #8fd0f3; }
+
+/* Status pill: symbol + word; color is the redundant 3rd channel. */
+.csd-status { display: inline-flex; align-items: baseline; gap: .35rem; font-weight: 600; }
+.csd-status-symbol { font-family: 'JetBrains Mono', monospace; font-size: .9em; }
+.csd-status[data-level="none"]   { color: var(--csd-ci-none); }
+.csd-status[data-level="low"]    { color: var(--csd-ci-low); }
+.csd-status[data-level="medium"] { color: var(--csd-ci-medium); }
+.csd-status[data-level="high"]   { color: var(--csd-ci-high); font-weight: 700; }
+
+/* ─── Visible focus indicator (everywhere in the a11y view) ─── */
+.csd-a11y a:focus-visible,
+.csd-a11y button:focus-visible {
+  outline: 3px solid var(--csd-a11y-focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* ─── Reduced motion: kill the pulse and any transitions ─── */
+@media (prefers-reduced-motion: reduce) {
+  .csd-live-dot { animation: none !important; }
+  .csd-timeline-seg, .csd-layer, .csd-flight { transition: none !important; }
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* ─── Increased contrast preference: thicker borders, pure text ─── */
+@media (prefers-contrast: more) {
+  :root {
+    --csd-a11y-border: #5a6e8c;
+    --csd-a11y-text-dim: #e2e8f0;
+    --csd-focus: #ffd479;
+  }
+  .csd-status { text-decoration: underline; text-underline-offset: 2px; }
+  /* App-wide: underline links so they don't rely on color, and thicken focus. */
+  a { text-underline-offset: 2px; }
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  [tabindex]:focus-visible {
+    outline-width: 4px;
+  }
+}
+
+/* On small screens the dense side panels are hidden (see rule above), so the
+   accessible data view becomes the PRIMARY interface — it must stay visible. */
+@media (max-width: 800px) {
+  .csd-a11y { display: block !important; }
 }
